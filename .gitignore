@@ -8,3 +8,6 @@ tests/results/
 
 # Local Claude Code permission grants — user-specific, not portable
 .claude/settings.local.json
+
+# jq binary downloaded by sentiment-monitor/setup.sh
+sentiment-monitor/bin/

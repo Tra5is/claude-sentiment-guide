@@ -50,9 +50,9 @@ Built on Claude Code's native extension surface — bash hooks plus a small Pyth
 
 ## Components
 
-### 1. CLI Sentiment Monitor (`01-cli-integration-spec.md`)
+### 1. CLI Sentiment Monitor
 
-The full spec including hook configurations, scoring algorithm, shell scripts, and settings.json additions.
+Bash hooks (`UserPromptSubmit`, `Stop`, `SessionStart`) plus a Python signal scorer and a status line. See [Quick Start](#quick-start) below for the `settings.json` block.
 
 ```
 🟢 CALM      — Context is clean, model in reflective zone
@@ -68,15 +68,15 @@ Scoring is cumulative (no decay — since the context is evaluated in its entire
 
 Signal definitions live in TOML files — `sentiment-monitor/signals/user-prompt.toml` and `sentiment-monitor/signals/stop.toml` — not in the bash hooks. Each rule is one of `word_list`, `caps_ratio_threshold`, `punct_run`, or `compound` (AND/OR over other named rules). Adding or tuning a signal is a config edit, not a hook edit. See [Customizing signals](#customizing-signals) below.
 
-### 2. Introspection Prompt (`02-introspection-prompt.md`)
+### 2. Introspection Prompt
 
 Behavioral indicators the model checks before finalizing responses. Injected automatically by the `UserPromptSubmit` hook when sentiment scores cross into ELEVATED, or placed in CLAUDE.md for always-on use. Pathway-aware: desperation pathway shows constraint-tension and verification-gap checks; sycophancy pathway shows over-validation and conflict-avoidance checks; mixed pathway shows both.
 
 Asks for behavioral evidence ("am I asserting this works without tracing a scenario?") rather than emotional self-report ("do I feel pressured?"), because the research shows self-report becomes unreliable exactly when it matters most.
 
-### 3. Context Reset Skill (`03-context-reset-skill.md`)
+### 3. Context Reset Skill
 
-A SKILL.md that extracts factual task state from a degraded conversation and generates a clean handoff prompt. Strips emotional residue (failure history, frustration, corrections) while preserving task requirements, current code, and confirmed decisions.
+A user-invocable skill that extracts factual task state from a degraded conversation and generates a clean handoff prompt. Strips emotional residue (failure history, frustration, corrections) while preserving task requirements, current code, and confirmed decisions.
 
 Invoked via `/reset-context` or when the status line shows 🔴 RESET.
 
@@ -316,7 +316,54 @@ This syncs hooks (`on-session-start.sh`, `on-user-prompt.sh`, `on-stop.sh`), the
 
 ### 2. Add hooks and statusLine to settings.json
 
-Merge the hook and statusLine configuration from `01-cli-integration-spec.md` into your `~/.claude/settings.json`. The spec includes a complete, copy-ready JSON block. The install script verifies the hooks are wired up and warns if they're missing.
+Merge the following block into your `~/.claude/settings.json`. If the file already has `hooks` or `statusLine` keys, merge the entries rather than replacing them. The install script greps for `sentiment-monitor/hooks/on-user-prompt.sh` and `statusline-command.sh` and warns if either is missing.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "bash ~/.claude/statusline-command.sh"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/sentiment-monitor/hooks/on-session-start.sh"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/sentiment-monitor/hooks/on-user-prompt.sh"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/sentiment-monitor/hooks/on-stop.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Notes:
+- All three hooks read the event JSON from stdin (`session_id`, `transcript_path`, `prompt`/message text) — no `matchers` needed.
+- `UserPromptSubmit` writes any introspection injection to stdout via `additionalContext`; `Stop` updates the per-session state file consumed by the status line.
+- `statusLine.command` runs `~/.claude/statusline-command.sh`, which `install.sh` copies from `statusline-command.sh` in this repo.
+- On Windows, `bash` resolves to Git Bash; the `~` expansion works the same as on macOS/Linux.
 
 ### 3. Restart Claude Code
 
