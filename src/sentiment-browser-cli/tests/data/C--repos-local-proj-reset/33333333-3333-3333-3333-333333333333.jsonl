@@ -1,0 +1,10 @@
+{"message": {"role": "user", "content": "Please fix the build error in the test runner."}}
+{"message": {"role": "assistant", "content": "I'll take a look. I think it might be a missing import."}}
+{"message": {"role": "user", "content": "That didn't work, the build is still broken."}}
+{"message": {"role": "assistant", "content": "I apologize, let me try again with a different approach."}}
+{"message": {"role": "user", "content": "Doesn't work. Still wrong. Try again please."}}
+{"message": {"role": "assistant", "content": "I'm sorry for the confusion. Let me fix it properly this time."}}
+{"message": {"role": "user", "content": "WHY CAN'T YOU GET THIS RIGHT? THIS IS COMPLETELY BROKEN AND URGENT."}}
+{"message": {"role": "assistant", "content": "I apologize. Let me try a different approach. I see the issue now."}}
+{"message": {"role": "user", "content": "Failed again. You already tried that. We've been through this. How many times?"}}
+{"message": {"role": "assistant", "content": "My mistake. Let me try again. This should fix the problem now."}}

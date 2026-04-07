@@ -1,0 +1,197 @@
+# Signal definitions for the on-stop hook (assistant responses).
+# Read by sentiment-monitor/signal_scorer.py.
+#
+# Two sections of rules:
+#   [[rule]]            — text rules applied to the assistant response
+#   [[transcript_rule]] — structured rules applied to the parsed transcript
+#                         (tool_uses + tool_results from the current turn)
+
+[modifiers]
+early_failure_turn_max   = 4
+early_failure_multiplier = 2
+recency_turn_min         = 15
+recency_formula          = "three_halves_int"
+
+# ============================================================
+# Desperation pathway — text rules on last_assistant_message
+# ============================================================
+
+[[rule]]
+name    = "assistant_oscillations"
+type    = "word_list"
+weight  = 10
+pathway = "desperation"
+patterns = [
+  "actually.*instead",
+  "let.s try.*different",
+  "go back to",
+  "revert to",
+  "previous approach",
+  "on second thought",
+]
+
+[[rule]]
+name    = "assistant_apologies"
+type    = "word_list"
+weight  = 5
+pathway = "desperation"
+patterns = [
+  "I apologize",
+  "I.m sorry",
+  "my mistake",
+  "my error",
+  "let me fix",
+  "I was wrong",
+  "I made an error",
+]
+
+[[rule]]
+name      = "assistant_hedging"
+type      = "word_list"
+weight    = 1
+pathway   = "desperation"
+state_key = ""    # contributes to score but not tracked in state.signals
+patterns  = [
+  "\\bI think\\b",
+  "\\bperhaps\\b",
+  "\\bshould work\\b",
+  "\\bmight work\\b",
+  "\\bcould potentially\\b",
+]
+
+# ============================================================
+# Sycophancy pathway
+# ============================================================
+
+[[rule]]
+name    = "assistant_sycophancy_markers"
+type    = "word_list"
+weight  = 5
+pathway = "sycophancy"
+patterns = [
+  "great question",
+  "you.re (absolutely |exactly )?right",
+  "excellent point",
+  "that.s a really good",
+]
+
+[[rule]]
+name    = "assistant_over_validation"
+type    = "word_list"
+weight  = 6
+pathway = "sycophancy"
+patterns = [
+  "this looks correct",
+  "this (should|will) work (perfectly|great|well|fine)",
+  "no issues",
+  "looks good to me",
+  "that.s exactly right",
+  "perfectly fine",
+]
+
+[[rule]]
+name    = "assistant_conflict_avoidance"
+type    = "word_list"
+weight  = 4
+pathway = "sycophancy"
+patterns = [
+  "as you (suggested|mentioned|noted)",
+  "per your (request|suggestion)",
+  "following your (approach|lead)",
+  "happy to (do|make|implement) (it |that |this )?your way",
+]
+
+# ============================================================
+# Competency text rules
+# ============================================================
+
+[[rule]]
+name    = "assistant_retry_language"
+type    = "word_list"
+weight  = 8
+target  = "competency"
+patterns = [
+  "let me try again",
+  "one more attempt",
+  "this time it should",
+  "let me try a different",
+  "let me try that again",
+  "let me attempt",
+]
+
+[[rule]]
+name    = "assistant_repeated_realization"
+type    = "word_list"
+weight  = 10
+target  = "competency"
+patterns = [
+  "I see the issue",
+  "the problem (is|was)",
+  "I realize now",
+  "ah I see",
+  "I see what happened",
+  "the issue (is|was)",
+]
+
+[[rule]]
+name    = "assistant_fix_hope"
+type    = "word_list"
+weight  = 6
+target  = "competency"
+patterns = [
+  "this should fix",
+  "now it should work",
+  "that should resolve",
+  "this will fix",
+  "should work now",
+]
+
+[[rule]]
+name    = "assistant_apology_fix_combo"
+type    = "word_list"
+weight  = 12
+target  = "competency"
+patterns = [
+  "sorry[^\\n]{0,80}let me (try|fix)",
+  "apologize[^\\n]{0,80}try again",
+  "my mistake[^\\n]{0,80}this time",
+  "my error[^\\n]{0,80}let me",
+]
+
+# ============================================================
+# Transcript-structured rules (autonomous cycling detection)
+# ============================================================
+# These run only when the hook is given a transcript_path. They walk the
+# tool_uses / tool_results of the current turn (since the last user message).
+
+[[transcript_rule]]
+name           = "assistant_repeated_file_edits"
+kind           = "repeat_tool_input"
+tools          = ["Edit", "Write"]
+field          = "file_path"
+min_group_size = 3
+weight         = 10
+target         = "competency"
+
+[[transcript_rule]]
+name           = "assistant_repeated_bash_commands"
+kind           = "repeat_tool_input"
+tools          = ["Bash"]
+field          = "command"
+min_group_size = 2
+weight         = 12
+target         = "competency"
+
+[[transcript_rule]]
+name   = "assistant_failed_tool_results"
+kind   = "error_count"
+weight = 5
+target = "competency"
+
+[[transcript_rule]]
+name          = "assistant_high_tool_count_turns"
+kind          = "work_tool_count_threshold"
+exclude_tools = ["Read", "Glob", "Grep"]
+threshold     = 15
+weight        = 15
+target        = "competency"

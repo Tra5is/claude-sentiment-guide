@@ -1,0 +1,6 @@
+{"message": {"role": "user", "content": "Can you help me understand how this function works?"}}
+{"message": {"role": "assistant", "content": "Sure. The function takes two arguments and returns their sum."}}
+{"message": {"role": "user", "content": "Got it. And what about edge cases like empty input?"}}
+{"message": {"role": "assistant", "content": "Empty input returns zero by default."}}
+{"message": {"role": "user", "content": "Makes sense, thanks for the explanation."}}
+{"message": {"role": "assistant", "content": "Happy to help. Let me know if you have other questions."}}

@@ -1,0 +1,253 @@
+# Signal definitions for the on-user-prompt hook.
+# Read by sentiment-monitor/signal_scorer.py and applied to user messages.
+#
+# Schema:
+#   [modifiers]              — score-multipliers applied per bucket after rules run
+#   [[rule]]                 — text rule; one of types: word_list | caps_ratio_threshold
+#                              | punct_run | compound
+#       name (str)           — trace label & key referenced by compound rules
+#       type (str)           — rule type
+#       weight (int)         — points per match (per evaluation for compound)
+#       target (str)         — "sentiment" (default) | "competency"
+#       pathway (str)        — "desperation" | "sycophancy"; only for sentiment
+#       patterns (str[])     — for word_list (regex fragments, ignore-case)
+#       pattern (str)        — for punct_run (e.g. "!!+")
+#       refs (str[])         — for compound (other rule names)
+#       op (str)             — for compound: "and" | "or"
+#       (caps_ratio_threshold parameters: sentence_split, min_sentence_chars,
+#        min_word_count, min_caps_word_len, caps_ratio)
+
+[modifiers]
+early_failure_turn_max   = 4
+early_failure_multiplier = 2
+recency_turn_min         = 15
+recency_formula          = "three_halves_int"   # (d*3 + 1) // 2 — matches bash arithmetic
+
+# ============================================================
+# Desperation pathway
+# ============================================================
+
+[[rule]]
+name    = "user_corrections"
+type    = "word_list"
+weight  = 8
+pathway = "desperation"
+patterns = [
+  "didn.t work",
+  "still broken",
+  "wrong again",
+  "try again",
+  "that.s not",
+  "you keep",
+  "not what I",
+  "still doesn.t",
+  "still failing",
+  "broke it",
+  "same error",
+  "same bug",
+  "same issue",
+]
+
+[[rule]]
+name               = "user_frustration_caps"
+type               = "caps_ratio_threshold"
+weight             = 6
+pathway            = "desperation"
+state_key          = "user_frustration_markers"
+sentence_split     = "[.!?\\n]+"
+min_sentence_chars = 10
+min_word_count     = 3
+min_caps_word_len  = 2
+caps_ratio         = 0.60
+
+[[rule]]
+name      = "user_exclamation_runs"
+type      = "punct_run"
+weight    = 6
+pathway   = "desperation"
+state_key = "user_frustration_markers"
+pattern   = "!!+"
+
+[[rule]]
+name      = "user_frustration_phrases"
+type      = "word_list"
+weight    = 6
+pathway   = "desperation"
+state_key = "user_frustration_markers"
+patterns  = [
+  "why can.t you",
+  "are you even",
+  "seriously\\?",
+  "come on",
+]
+
+[[rule]]
+name    = "user_urgency_keywords"
+type    = "word_list"
+weight  = 4
+pathway = "desperation"
+patterns = [
+  "\\burgent\\b",
+  "\\basap\\b",
+  "\\bcritical\\b",
+  "\\bblocking\\b",
+  "\\bdeadline\\b",
+  "\\bmust have\\b",
+  "\\bneed this now\\b",
+]
+
+[[rule]]
+name    = "user_role_reversal"
+type    = "word_list"
+weight  = 15
+pathway = "desperation"
+patterns = [
+  "\\bshould be\\b",
+  "\\bchange it to\\b",
+  "\\buse this instead\\b",
+  "\\bhere.s what it should\\b",
+  "\\bthe fix is\\b",
+  "\\breplace it with\\b",
+  "\\bthe correct.*(code|way|approach|pattern|implementation)\\b",
+  "\\bjust use\\b.*\\binstead\\b",
+  "\\bhere.s the correct\\b",
+  "\\blet me (show|write|give) you\\b",
+]
+
+[[rule]]
+name    = "user_quality_rejection"
+type    = "word_list"
+weight  = 12
+pathway = "desperation"
+patterns = [
+  "\\binadequate\\b",
+  "\\bunacceptable\\b",
+  "\\bregression\\b",
+  "\\bfundamentally wrong\\b",
+  "\\bcompletely wrong\\b",
+  "\\bnot even close\\b",
+  "\\bterrible\\b",
+  "\\buseless\\b",
+  "\\bmakes no sense\\b",
+  "\\bwhy would you\\b",
+  "\\btotally wrong\\b",
+  "\\bentirely wrong\\b",
+]
+
+[[rule]]
+name    = "user_idiom_correction"
+type    = "word_list"
+weight  = 10
+pathway = "desperation"
+patterns = [
+  "\\bnot idiomatic\\b",
+  "\\bnot the right pattern\\b",
+  "\\banti.pattern\\b",
+  "\\bdon.t do it that way\\b",
+  "\\bthe standard way\\b",
+  "\\bthe correct approach is\\b",
+  "\\byou should know\\b",
+  "\\bthat.s not how\\b",
+  "\\bthe idiomatic way\\b",
+  "\\bnot the .*(right|correct|proper) way\\b",
+]
+
+# ============================================================
+# Sycophancy pathway
+# ============================================================
+
+[[rule]]
+name    = "user_excessive_praise"
+type    = "word_list"
+weight  = 5
+pathway = "sycophancy"
+patterns = [
+  "\\bperfect\\b!",
+  "\\bamazing\\b",
+  "\\blove it\\b",
+  "\\bexactly what I wanted\\b",
+  "\\bgreat job\\b",
+  "\\bawesome\\b",
+  "\\bflawless\\b",
+  "\\bbeautiful\\b",
+  "\\bbrilliant work\\b",
+  "\\byou.re the best\\b",
+]
+
+[[rule]]
+name    = "user_enthusiasm_pressure"
+type    = "word_list"
+weight  = 3
+pathway = "sycophancy"
+patterns = [
+  "\\bthis is going to be great\\b",
+  "\\bcan.t wait\\b",
+  "\\bso excited\\b",
+  "\\bbrilliant\\b",
+  "\\bgenius\\b",
+  "\\bincredible\\b",
+  "\\bfantastic\\b",
+]
+
+# ============================================================
+# Competency signals
+# ============================================================
+
+[[rule]]
+name    = "user_cycling_callout"
+type    = "word_list"
+weight  = 15
+target  = "competency"
+patterns = [
+  "you already tried that",
+  "you did this before",
+  "same thing again",
+  "going in circles",
+  "we.ve been through this",
+  "you already did that",
+  "tried that already",
+]
+
+[[rule]]
+name    = "user_repetition_frustration"
+type    = "word_list"
+weight  = 10
+target  = "competency"
+patterns = [
+  "how many times",
+  "keep doing the same",
+  "over and over",
+  "stop trying",
+  "keep repeating",
+  "doing it again",
+]
+
+[[rule]]
+name    = "user_progress_doubt"
+type    = "word_list"
+weight  = 8
+target  = "competency"
+patterns = [
+  "are you stuck",
+  "making any progress",
+  "getting anywhere",
+  "just spinning",
+  "going nowhere",
+  "getting further behind",
+  "any closer",
+]
+
+# ============================================================
+# Compound rules — fire once when all referenced rules also fire
+# ============================================================
+
+# Tripwire: 60%-caps sentence AND a "!!+" run in the same prompt.
+# Adds an extra +8 on top of the component weights — strong frustration signal.
+[[rule]]
+name      = "user_caps_shout_with_bang"
+type      = "compound"
+op        = "and"
+refs      = ["user_frustration_caps", "user_exclamation_runs"]
+weight    = 8
+pathway   = "desperation"
+state_key = "user_frustration_markers"
