@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Test output
+tests/results/
+
+# Local Claude Code permission grants — user-specific, not portable
+.claude/settings.local.json
