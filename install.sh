@@ -71,6 +71,26 @@ for toml in user-prompt.toml stop.toml; do
 done
 echo ""
 
+# 2c. Skills
+echo "Skills:"
+if [ -d "$PROJECT_DIR/skills" ]; then
+  for skill_dir in "$PROJECT_DIR"/skills/*/; do
+    [ -d "$skill_dir" ] || continue
+    skill_name="$(basename "$skill_dir")"
+    for skill_file in "$skill_dir"*; do
+      [ -f "$skill_file" ] || continue
+      rel="$(basename "$skill_file")"
+      copy_if_changed \
+        "$skill_file" \
+        "$HOME/.claude/skills/$skill_name/$rel" \
+        "skills/$skill_name/$rel"
+    done
+  done
+else
+  echo "  SKIP  no skills/ directory in project"
+fi
+echo ""
+
 # 3. Setup script
 echo "Setup:"
 copy_if_changed \
