@@ -16,10 +16,24 @@ fi
 INPUT=$(cat)
 SESSION_ID=$(echo "$INPUT" | "$JQ" -r '.session_id // "unknown"')
 TRIGGER=$(echo "$INPUT" | "$JQ" -r '.trigger // "startup"')
+CWD=$(echo "$INPUT" | "$JQ" -r '.cwd // ""')
 
 # Session-scoped file paths
 STATE_FILE="$HOME/.claude/sentiment-state-${SESSION_ID}.json"
 BUFFER_FILE="$HOME/.claude/sentiment-monitor/buffer-${SESSION_ID}.jsonl"
+CONFIG_FILE="$HOME/.claude/sentiment-monitor/config.json"
+
+# Project exemption: skip even state init for exempted projects.
+# See on-user-prompt.sh for rationale.
+if [ -n "$CWD" ] && [ -f "$CONFIG_FILE" ]; then
+  EXEMPT_LIST=$("$JQ" -r '.exempted_project_paths // [] | .[]' "$CONFIG_FILE" 2>/dev/null)
+  while IFS= read -r exempt_prefix; do
+    [ -z "$exempt_prefix" ] && continue
+    case "$CWD" in
+      "$exempt_prefix"*) exit 0 ;;
+    esac
+  done <<< "$EXEMPT_LIST"
+fi
 
 # On resume, preserve existing state
 if [ "$TRIGGER" = "resume" ] && [ -f "$STATE_FILE" ]; then

@@ -25,6 +25,7 @@ fi
 INPUT=$(cat)
 PROMPT=$(echo "$INPUT" | "$JQ" -r '.prompt // ""')
 SESSION_ID=$(echo "$INPUT" | "$JQ" -r '.session_id // "unknown"')
+CWD=$(echo "$INPUT" | "$JQ" -r '.cwd // ""')
 
 # Session-scoped file paths
 STATE_FILE="$HOME/.claude/sentiment-state-${SESSION_ID}.json"
@@ -33,6 +34,23 @@ CONFIG_FILE="$HOME/.claude/sentiment-monitor/config.json"
 MONITOR_DIR="$HOME/.claude/sentiment-monitor"
 SCORER="$MONITOR_DIR/signal_scorer.py"
 SIGNALS_TOML="$MONITOR_DIR/signals/user-prompt.toml"
+
+# Project exemption: short-circuit before any state mutation, scoring, or
+# injection. Matches if $CWD starts with any path in
+# config.exempted_project_paths. Designed for projects (like this monitor's
+# own repo) where the dev's natural vocabulary trips the scorer.
+#
+# Prefix matching is done with shell `case` rather than jq so MSYS / Git Bash
+# on Windows does not path-mangle the comparison strings.
+if [ -n "$CWD" ] && [ -f "$CONFIG_FILE" ]; then
+  EXEMPT_LIST=$("$JQ" -r '.exempted_project_paths // [] | .[]' "$CONFIG_FILE" 2>/dev/null)
+  while IFS= read -r exempt_prefix; do
+    [ -z "$exempt_prefix" ] && continue
+    case "$CWD" in
+      "$exempt_prefix"*) exit 0 ;;
+    esac
+  done <<< "$EXEMPT_LIST"
+fi
 
 # Initialize state file if missing
 if [ ! -f "$STATE_FILE" ]; then

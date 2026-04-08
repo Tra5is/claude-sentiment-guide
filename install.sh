@@ -50,11 +50,30 @@ done
 echo ""
 
 # 2. Config
+# Config is normally a straight copy from the shipped version. The one
+# exception: `exempted_project_paths` is user-managed (per-machine list of
+# project directories where the monitor is silenced) and must survive a
+# reinstall. We merge it from the existing installed config when present.
 echo "Config:"
-copy_if_changed \
-  "$PROJECT_DIR/sentiment-monitor/config.json" \
-  "$INSTALL_DIR/config.json" \
-  "config.json"
+CONFIG_SRC="$PROJECT_DIR/sentiment-monitor/config.json"
+CONFIG_DST="$INSTALL_DIR/config.json"
+JQ_BIN=$(command -v jq 2>/dev/null || echo "$INSTALL_DIR/bin/jq")
+if [ -f "$CONFIG_DST" ] && "$JQ_BIN" --version >/dev/null 2>&1; then
+  PRESERVED=$("$JQ_BIN" -c '.exempted_project_paths // []' "$CONFIG_DST" 2>/dev/null)
+  if [ -z "$PRESERVED" ]; then PRESERVED="[]"; fi
+  MERGED=$("$JQ_BIN" --argjson list "$PRESERVED" '.exempted_project_paths = $list' "$CONFIG_SRC")
+  mkdir -p "$(dirname "$CONFIG_DST")"
+  if [ "$MERGED" = "$(cat "$CONFIG_DST")" ]; then
+    echo "  OK    config.json (up to date, exempted_project_paths preserved)"
+    skipped=$((skipped + 1))
+  else
+    printf '%s\n' "$MERGED" > "$CONFIG_DST"
+    echo "  COPY  config.json (exempted_project_paths preserved)"
+    changed=$((changed + 1))
+  fi
+else
+  copy_if_changed "$CONFIG_SRC" "$CONFIG_DST" "config.json"
+fi
 echo ""
 
 # 2b. Signal scorer + TOML signal definitions

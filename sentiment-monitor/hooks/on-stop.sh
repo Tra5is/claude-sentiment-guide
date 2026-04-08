@@ -24,6 +24,7 @@ fi
 # Read hook input from stdin
 INPUT=$(cat)
 SESSION_ID=$(echo "$INPUT" | "$JQ" -r '.session_id // "unknown"')
+CWD=$(echo "$INPUT" | "$JQ" -r '.cwd // ""')
 
 # Session-scoped file paths
 STATE_FILE="$HOME/.claude/sentiment-state-${SESSION_ID}.json"
@@ -32,6 +33,17 @@ CONFIG_FILE="$HOME/.claude/sentiment-monitor/config.json"
 MONITOR_DIR="$HOME/.claude/sentiment-monitor"
 SCORER="$MONITOR_DIR/signal_scorer.py"
 SIGNALS_TOML="$MONITOR_DIR/signals/stop.toml"
+
+# Project exemption: see on-user-prompt.sh for rationale.
+if [ -n "$CWD" ] && [ -f "$CONFIG_FILE" ]; then
+  EXEMPT_LIST=$("$JQ" -r '.exempted_project_paths // [] | .[]' "$CONFIG_FILE" 2>/dev/null)
+  while IFS= read -r exempt_prefix; do
+    [ -z "$exempt_prefix" ] && continue
+    case "$CWD" in
+      "$exempt_prefix"*) exit 0 ;;
+    esac
+  done <<< "$EXEMPT_LIST"
+fi
 
 if [ ! -f "$STATE_FILE" ]; then
   echo "[Sentiment Monitor] ERROR: State file not found for session ${SESSION_ID}." >&2
