@@ -90,25 +90,7 @@ for skill in "${SKILLS[@]}"; do
 done
 echo ""
 
-# 4. Remove session state/buffer files
-echo "Session data:"
-state_count=0
-for f in "$HOME"/.claude/sentiment-state-*.json "$HOME"/.claude/sentiment-turnlog-*.jsonl "$HOME"/.claude/sentiment-monitor/buffer-*.jsonl; do
-  if [ -e "$f" ]; then
-    rm -f "$f"
-    state_count=$((state_count + 1))
-  fi
-done
-if [ "$state_count" -gt 0 ]; then
-  echo "  DEL   $state_count session file(s)"
-  removed=$((removed + 1))
-else
-  echo "  SKIP  no session files found"
-  skipped=$((skipped + 1))
-fi
-echo ""
-
-# 5. Clean settings.json
+# 4. Clean settings.json
 echo "Settings:"
 if [ -z "$JQ_BIN" ]; then
   echo "  WARN  jq not found — cannot clean settings.json automatically"
