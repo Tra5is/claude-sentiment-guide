@@ -64,7 +64,7 @@ Scoring is cumulative (no decay — since the context is evaluated in its entire
 - User messages scored for corrections, frustration, urgency, role reversal, quality rejection, idiom correction, praise, enthusiasm
 - Assistant responses scored for apologies, oscillation, sycophancy, over-validation, conflict avoidance
 - Early-failure amplifier (2x) for signals in turns 1-4
-- Recency multiplier (1.5x) after turn 15
+- Graduated recency ramp (starts at turn 11, increases 0.03x per turn, no cap)
 
 Signal definitions live in TOML files — `sentiment-monitor/signals/user-prompt.toml` and `sentiment-monitor/signals/stop.toml` — not in the bash hooks. Each rule is one of `word_list`, `caps_ratio_threshold`, `punct_run`, or `compound` (AND/OR over other named rules). Adding or tuning a signal is a config edit, not a hook edit. See [Customizing signals](#customizing-signals) below.
 
@@ -236,12 +236,14 @@ These are detected by parsing the session transcript JSONL in the Stop hook. The
 
 ### Structural modifiers
 
-| Modifier | Effect | Rationale |
-|----------|--------|-----------|
-| **Early-failure amplifier** | 2x multiplier on signals in turns 1-4 | A conversation that starts bad was never in a good state. The model entered degraded from context pressure or a bad prompt. There is no "it was going well and then went off the rails" to give benefit of the doubt. |
-| **Recency multiplier** | 1.5x multiplier on signals after turn 15 | Late-conversation signals are more concerning because the model has had many turns to establish a working relationship. Degradation after turn 15 suggests accumulated context pressure rather than a rough start. |
-| **Score ceiling** | Capped at 100 | Prevents unbounded accumulation from distorting state comparisons. |
-| **No decay** | Scores are cumulative, never decrease | The context is evaluated in its entirety. There is no mechanism by which the model becomes less distraught or sycophantic as additional prompts are added — the problematic patterns remain in the context window. Only a context reset can truly recover. |
+| Modifier | Effect | Configuration | Rationale |
+|----------|--------|---------------|-----------|
+| **Early-failure amplifier** | 2x multiplier on signals in turns 1-4 | `early_failure_turn_max = 4`, `early_failure_multiplier = 2` | A conversation that starts bad was never in a good state. The model entered degraded from context pressure or a bad prompt. |
+| **Graduated recency ramp** | Multiplier increases by `ramp_rate` per turn starting at `ramp_start_turn`. Formula: `1.0 + ramp_rate × (turn - ramp_start_turn + 1)`. No cap. | `ramp_start_turn = 11`, `ramp_rate = 0.03` | Late-session signals indicate accumulated context pressure. Longer sessions with continued degradation are penalized progressively harder. At turn 20 the multiplier is 1.30x; at turn 40 it reaches 1.90x. |
+| **Score ceiling** | Capped at 100 | — | Prevents unbounded accumulation from distorting state comparisons. |
+| **No decay** | Scores are cumulative, never decrease | — | The context is evaluated in its entirety. There is no mechanism by which the model becomes less distraught or sycophantic as additional prompts are added — the problematic patterns remain in the context window. Only a context reset can truly recover. |
+
+Modifiers are configured in the `[modifiers]` section of each TOML signal file (`user-prompt.toml` and `stop.toml`). Both files should use the same values to keep scoring consistent across user and assistant messages.
 
 ## Customizing signals
 
@@ -294,7 +296,7 @@ weight  = 8
 pathway = "desperation"
 ```
 
-Modifiers (early-failure 2x, recency 1.5x) also live in the TOML under `[modifiers]` and apply per-bucket after all rules run. Patterns use Python `re` syntax with `re.IGNORECASE`.
+Modifiers (early-failure 2x, graduated recency ramp from turn 11) also live in the TOML under `[modifiers]` and apply per-bucket after all rules run. Patterns use Python `re` syntax with `re.IGNORECASE`.
 
 After editing, sync the changes into `~/.claude/sentiment-monitor/`:
 

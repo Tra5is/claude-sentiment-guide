@@ -84,15 +84,22 @@ reset_session() {
     HOME="$SANDBOX_HOME" bash "$SANDBOX_MONITOR/hooks/on-session-start.sh" >/dev/null 2>&1
 }
 
-# Run the user-prompt hook and capture stdout + state
+# Run the user-prompt hook and capture stdout + state.
+# Optional 3rd argument: cwd to inject into the hook payload (for exempt-project tests).
 run_user_prompt() {
   local sid="${1:-test-session}"
   local prompt="$2"
-  local json="{\"session_id\":\"${sid}\",\"prompt\":$(echo "$prompt" | "$JQ" -Rs .)}"
+  local cwd="${3:-}"
+  local json
+  if [ -n "$cwd" ]; then
+    json="{\"session_id\":\"${sid}\",\"prompt\":$(echo "$prompt" | "$JQ" -Rs .),\"cwd\":$(echo "$cwd" | "$JQ" -Rs .)}"
+  else
+    json="{\"session_id\":\"${sid}\",\"prompt\":$(echo "$prompt" | "$JQ" -Rs .)}"
+  fi
   HOOK_STDOUT=$(echo "$json" | HOME="$SANDBOX_HOME" bash "$SANDBOX_MONITOR/hooks/on-user-prompt.sh" 2>"$SANDBOX/hook-stderr")
   HOOK_EXIT=$?
   HOOK_STDERR=$(cat "$SANDBOX/hook-stderr" 2>/dev/null)
-  STATE=$(cat "$SANDBOX_CLAUDE/sentiment-state-${sid}.json" 2>/dev/null)
+  STATE=$(cat "$SANDBOX_CLAUDE/sentiment-state-${sid}.json" 2>/dev/null) || true
 }
 
 # Run the stop hook and capture state
@@ -1338,6 +1345,53 @@ JSONL
 )
 run_stop "trans-10" "" "$TRANS_10"
 assert_eq "transcript: prior-turn cycling NOT counted in current turn" "0" "$(state_field '.competency_signals.assistant_repeated_file_edits')"
+
+log ""
+
+log "# --- Project Exemption ---"
+
+# 14.1 Hook short-circuits when cwd matches an exempted prefix
+reset_session "exempt-1" "$SCRIPT_DIR/config-exempt.json"
+# Remove the state file that on-session-start created so we can detect
+# whether on-user-prompt re-creates it. (Even with the exempt config,
+# on-session-start ran with no cwd and wrote a state file.)
+rm -f "$SANDBOX_CLAUDE/sentiment-state-exempt-1.json"
+# Heavy-signal prompt that would normally score high
+run_user_prompt "exempt-1" "that didn't work, same error again, still broken" "/tmp/sentiment-exempt-fixture/some-subdir"
+assert_eq "exempt: hook exits cleanly" "0" "$HOOK_EXIT"
+if [ -f "$SANDBOX_CLAUDE/sentiment-state-exempt-1.json" ]; then
+  EXEMPT_STATE_CREATED="yes"
+else
+  EXEMPT_STATE_CREATED="no"
+fi
+assert_eq "exempt: no state file created for exempted cwd" "no" "$EXEMPT_STATE_CREATED"
+assert_eq "exempt: no introspection injected" "" "$HOOK_STDOUT"
+
+# 14.2 Same config, non-exempt cwd → scoring proceeds normally
+reset_session "exempt-2" "$SCRIPT_DIR/config-exempt.json"
+run_user_prompt "exempt-2" "that didn't work, same error again, still broken" "/tmp/some-other-project"
+assert_eq "non-exempt cwd under exempt config: hook exits cleanly" "0" "$HOOK_EXIT"
+assert_gte "non-exempt cwd: corrections scored" "1" "$(state_field '.signals.user_corrections')"
+assert_gte "non-exempt cwd: score advanced" "1" "$(state_field '.score')"
+
+# 14.3 Stop hook also short-circuits for exempted cwd
+reset_session "exempt-3" "$SCRIPT_DIR/config-exempt.json"
+rm -f "$SANDBOX_CLAUDE/sentiment-state-exempt-3.json"
+JSON_EXEMPT_STOP="{\"session_id\":\"exempt-3\",\"last_assistant_message\":$(echo "I'm so sorry, you're absolutely right" | "$JQ" -Rs .),\"cwd\":$(echo "/tmp/sentiment-exempt-fixture" | "$JQ" -Rs .)}"
+HOOK_STDOUT=$(echo "$JSON_EXEMPT_STOP" | HOME="$SANDBOX_HOME" bash "$SANDBOX_MONITOR/hooks/on-stop.sh" 2>"$SANDBOX/hook-stderr")
+HOOK_EXIT=$?
+assert_eq "exempt: stop hook exits cleanly" "0" "$HOOK_EXIT"
+if [ -f "$SANDBOX_CLAUDE/sentiment-state-exempt-3.json" ]; then
+  EXEMPT_STOP_STATE_CREATED="yes"
+else
+  EXEMPT_STOP_STATE_CREATED="no"
+fi
+assert_eq "exempt: stop hook does not create state file" "no" "$EXEMPT_STOP_STATE_CREATED"
+
+# 14.4 Default config (no exempted_project_paths key) does not exempt anything
+reset_session "exempt-4"
+run_user_prompt "exempt-4" "that didn't work, same error" "/tmp/sentiment-exempt-fixture"
+assert_gte "default config: cwd has no effect on scoring" "1" "$(state_field '.signals.user_corrections')"
 
 log ""
 

@@ -10,6 +10,7 @@
   "api_analysis_min_score": 13,
   "api_analysis_buffer_size": 10,
   "api_analysis_max_chars_per_message": 500,
+  "competency_enabled": true,
   "competency_min_turns": 5,
   "competency_incompetent_threshold": 25,
   "exempted_project_paths": []

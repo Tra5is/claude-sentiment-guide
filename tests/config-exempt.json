@@ -1,0 +1,18 @@
+{
+  "thresholds": {
+    "calm_max": 35,
+    "elevated_max": 65
+  },
+  "introspection_auto_inject": true,
+  "api_analysis_enabled": false,
+  "api_analysis_model": "claude-haiku-4-5-20251001",
+  "api_analysis_min_turn_interval": 5,
+  "api_analysis_min_score": 13,
+  "api_analysis_buffer_size": 10,
+  "api_analysis_max_chars_per_message": 500,
+  "competency_min_turns": 5,
+  "competency_incompetent_threshold": 25,
+  "exempted_project_paths": [
+    "/tmp/sentiment-exempt-fixture"
+  ]
+}

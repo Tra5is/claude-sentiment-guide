@@ -43,6 +43,7 @@ fi
 # Clean up old session files (>7 days)
 find "$HOME/.claude" -name "sentiment-state-*.json" -mtime +7 -delete 2>/dev/null
 find "$HOME/.claude/sentiment-monitor" -name "buffer-*.jsonl" -mtime +7 -delete 2>/dev/null
+find "$HOME/.claude" -name "sentiment-turnlog-*.jsonl" -mtime +7 -delete 2>/dev/null
 
 # Initialize state file for new session
 cat > "$STATE_FILE" <<EOF
@@ -81,7 +82,11 @@ cat > "$STATE_FILE" <<EOF
     "assistant_repeated_file_edits": 0,
     "assistant_repeated_bash_commands": 0,
     "assistant_failed_tool_results": 0,
-    "assistant_high_tool_count_turns": 0
+    "assistant_high_tool_count_turns": 0,
+    "assistant_cross_turn_file_cycling": 0,
+    "assistant_edit_retry_loop": 0,
+    "assistant_persistent_failure": 0,
+    "assistant_bash_failures": 0
   },
   "recent_approaches": [],
   "introspection_injected_at_turn": null,

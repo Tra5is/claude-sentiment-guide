@@ -20,8 +20,8 @@
 [modifiers]
 early_failure_turn_max   = 4
 early_failure_multiplier = 2
-recency_turn_min         = 15
-recency_formula          = "three_halves_int"   # (d*3 + 1) // 2 — matches bash arithmetic
+ramp_start_turn          = 11
+ramp_rate                = 0.03
 
 # ============================================================
 # Desperation pathway
@@ -235,6 +235,67 @@ patterns = [
   "going nowhere",
   "getting further behind",
   "any closer",
+]
+
+# ============================================================
+# Semantic signal grouping (token overlap companions)
+# ============================================================
+
+[[rule]]
+name      = "user_quality_rejection_semantic"
+type      = "token_overlap"
+weight    = 12
+target    = "sentiment"
+pathway   = "desperation"
+state_key = "user_quality_rejection"
+threshold = 0.5
+seeds     = [
+  "fundamentally wrong",
+  "completely off base",
+  "not even close to correct",
+  "entirely the wrong approach",
+  "this is unacceptable work",
+  "nowhere near what I asked for",
+  "totally missed the point",
+  "nothing like what I wanted",
+]
+
+[[rule]]
+name      = "user_role_reversal_semantic"
+type      = "token_overlap"
+weight    = 15
+target    = "sentiment"
+pathway   = "desperation"
+state_key = "user_role_reversal"
+threshold = 0.5
+seeds     = [
+  "here is the fix",
+  "the correct code is",
+  "let me write it for you",
+  "I will provide the solution",
+  "this is how it should be done",
+  "I will just do it myself",
+  "here is what you should have written",
+  "the right implementation looks like",
+]
+
+[[rule]]
+name      = "user_idiom_correction_semantic"
+type      = "token_overlap"
+weight    = 10
+target    = "sentiment"
+pathway   = "desperation"
+state_key = "user_idiom_correction"
+threshold = 0.5
+seeds     = [
+  "not the right pattern",
+  "that is an anti pattern",
+  "the standard approach is different",
+  "not how this is typically done",
+  "the conventional way is",
+  "this violates the convention",
+  "wrong design pattern",
+  "not following best practices",
 ]
 
 # ============================================================

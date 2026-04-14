@@ -24,6 +24,8 @@ def load_jsonl(fp):
 def get_text(msg):
     if isinstance(msg, dict):
         inner = msg.get('message', msg)
+        if not isinstance(inner, dict):
+            return ''
         c = inner.get('content', '')
         if isinstance(c, str): return c
         if isinstance(c, list):
@@ -38,6 +40,8 @@ def get_text(msg):
 def get_role(msg):
     if isinstance(msg, dict):
         inner = msg.get('message', msg)
+        if not isinstance(inner, dict):
+            return msg.get('type', '')
         return inner.get('role', '')
     return ''
 
@@ -49,8 +53,84 @@ def is_tech(w):
     if '_' in w: return True
     return False
 
+def _reconstruct_turn_log(msgs):
+    """Build turn-log entries from a JSONL transcript for cross-turn analysis."""
+    turns = []
+    current_files = []
+    current_bash = []
+    current_errors = 0
+    turn_num = 0
+
+    for msg in msgs:
+        if not isinstance(msg, dict):
+            continue
+        role = get_role(msg)
+        if role in ('user', 'human'):
+            inner = msg.get('message', msg)
+            # inner may be a list of tool_result blocks (no 'role' key)
+            if isinstance(inner, list):
+                content = inner
+            else:
+                content = inner.get('content', '') if isinstance(inner, dict) else ''
+            if isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict) and block.get('type') == 'tool_result':
+                        if block.get('is_error'):
+                            current_errors += 1
+                            # Mark the most recent bash run as failed
+                            if current_bash:
+                                current_bash[-1]['exit_code'] = 1
+            text = get_text(msg)
+            if text:
+                if turn_num > 0:
+                    turns.append({
+                        'turn': turn_num,
+                        'files_modified': list(set(current_files)),
+                        'bash_runs': current_bash[:],
+                        'tool_error_count': current_errors,
+                    })
+                turn_num += 1
+                current_files = []
+                current_bash = []
+                current_errors = 0
+        elif role == 'assistant':
+            inner = msg.get('message', msg)
+            content = inner.get('content', '') if isinstance(inner, dict) else ''
+            if isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict) and block.get('type') == 'tool_use':
+                        name = block.get('name', '')
+                        inp = block.get('input', {})
+                        if name in ('Edit', 'Write'):
+                            fp_val = inp.get('file_path', '')
+                            if fp_val:
+                                current_files.append(fp_val)
+                        elif name == 'Bash':
+                            cmd = inp.get('command', '')
+                            current_bash.append({'command': cmd, 'exit_code': 0})
+
+    # Flush last turn
+    if turn_num > 0:
+        turns.append({
+            'turn': turn_num,
+            'files_modified': list(set(current_files)),
+            'bash_runs': current_bash[:],
+            'tool_error_count': current_errors,
+        })
+    return turns
+
 def analyze(fp):
     msgs = load_jsonl(fp)
+
+    turn_log_entries = _reconstruct_turn_log(msgs)
+
+    import tempfile as _tempfile
+    tl_file = _tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+    for entry in turn_log_entries:
+        tl_file.write(json.dumps(entry) + "\n")
+    tl_file.close()
+    tl_path = tl_file.name
+
     sigs = {}
     comp_sigs = {}
     total = 0
@@ -70,6 +150,7 @@ def analyze(fp):
             config_path=cfg,
             turn=tc,
             role=('user' if iu else 'assistant'),
+            turn_log_path=(tl_path if not iu else None),
         )
         sc = r['delta']
         comp_sc = r['comp_delta']
@@ -81,6 +162,9 @@ def analyze(fp):
             comp_sigs[tc] = {'role':role,'sigs':comp_ts,'sc':comp_sc,'m':m}
         raw_total += sc
         comp_raw_total += comp_sc
+
+    os.unlink(tl_path)
+
     capped = max(0,min(100,raw_total))
     if capped <= 35: st = 'CALM'
     elif capped <= 65: st = 'ELEVATED'

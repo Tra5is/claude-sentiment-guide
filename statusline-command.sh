@@ -94,12 +94,14 @@ elif [ -n "$session_id" ] && [ -f "$sentiment_state_file" ] && "$JQ" --version >
     reset)    sentiment="\033[31m● RESET\033[0m \033[2m/reset-context\033[0m" ;;
     *)        sentiment="● --" ;;
   esac
-  case "$comp_grade" in
-    competent)   competency="\033[32mcompetent\033[0m" ;;
-    incompetent) competency="\033[31mincompetent\033[0m" ;;
-    *)           competency="\033[2munknown\033[0m" ;;
-  esac
-  sentiment="${sentiment} | ${competency}"
+  if [ "$comp_grade" != "disabled" ]; then
+    case "$comp_grade" in
+      competent)   competency="\033[32mcompetent\033[0m" ;;
+      incompetent) competency="\033[31mincompetent\033[0m" ;;
+      *)           competency="\033[2munknown\033[0m" ;;
+    esac
+    sentiment="${sentiment} | ${competency}"
+  fi
 else
   sentiment=""
 fi

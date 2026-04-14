@@ -55,7 +55,7 @@ fi
 # Initialize state file if missing
 if [ ! -f "$STATE_FILE" ]; then
   cat > "$STATE_FILE" <<'INIT'
-{"session_id":"unknown","score":0,"turn_count":0,"state":"calm","dominant_pathway":null,"signals":{"user_corrections":0,"user_frustration_markers":0,"user_urgency_keywords":0,"user_excessive_praise":0,"user_enthusiasm_pressure":0,"user_role_reversal":0,"user_quality_rejection":0,"user_idiom_correction":0,"assistant_apologies":0,"assistant_oscillations":0,"assistant_sycophancy_markers":0,"assistant_over_validation":0,"assistant_conflict_avoidance":0},"competency_score":0,"competency_grade":"unknown","competency_signals":{"user_cycling_callout":0,"user_repetition_frustration":0,"user_progress_doubt":0,"assistant_retry_language":0,"assistant_repeated_realization":0,"assistant_fix_hope":0,"assistant_apology_fix_combo":0,"assistant_repeated_file_edits":0,"assistant_repeated_bash_commands":0,"assistant_failed_tool_results":0,"assistant_high_tool_count_turns":0},"recent_approaches":[],"introspection_injected_at_turn":null,"api_last_call_turn":0,"api_last_delta":0,"api_last_signal":null,"api_last_pathway":null}
+{"session_id":"unknown","score":0,"turn_count":0,"state":"calm","dominant_pathway":null,"signals":{"user_corrections":0,"user_frustration_markers":0,"user_urgency_keywords":0,"user_excessive_praise":0,"user_enthusiasm_pressure":0,"user_role_reversal":0,"user_quality_rejection":0,"user_idiom_correction":0,"assistant_apologies":0,"assistant_oscillations":0,"assistant_sycophancy_markers":0,"assistant_over_validation":0,"assistant_conflict_avoidance":0},"competency_score":0,"competency_grade":"unknown","competency_signals":{"user_cycling_callout":0,"user_repetition_frustration":0,"user_progress_doubt":0,"assistant_retry_language":0,"assistant_repeated_realization":0,"assistant_fix_hope":0,"assistant_apology_fix_combo":0,"assistant_repeated_file_edits":0,"assistant_repeated_bash_commands":0,"assistant_failed_tool_results":0,"assistant_high_tool_count_turns":0,"assistant_cross_turn_file_cycling":0,"assistant_edit_retry_loop":0,"assistant_persistent_failure":0,"assistant_bash_failures":0},"recent_approaches":[],"introspection_injected_at_turn":null,"api_last_call_turn":0,"api_last_delta":0,"api_last_signal":null,"api_last_pathway":null}
 INIT
 fi
 
@@ -70,13 +70,14 @@ if [ -f "$CONFIG_FILE" ]; then
   API_MIN_SCORE=$("$JQ" -r '.api_analysis_min_score // 17' "$CONFIG_FILE")
   API_BUFFER_SIZE=$("$JQ" -r '.api_analysis_buffer_size // 10' "$CONFIG_FILE")
   API_MAX_CHARS=$("$JQ" -r '.api_analysis_max_chars_per_message // 500' "$CONFIG_FILE")
+  COMP_ENABLED=$("$JQ" -r '.competency_enabled // true' "$CONFIG_FILE")
   COMP_MIN_TURNS=$("$JQ" -r '.competency_min_turns // 5' "$CONFIG_FILE")
   COMP_THRESHOLD=$("$JQ" -r '.competency_incompetent_threshold // 25' "$CONFIG_FILE")
 else
   CALM_MAX=35; ELEVATED_MAX=65; AUTO_INJECT=true
   API_ENABLED=false; API_MODEL="claude-haiku-4-5-20251001"
   API_MIN_INTERVAL=5; API_MIN_SCORE=17; API_BUFFER_SIZE=10; API_MAX_CHARS=500
-  COMP_MIN_TURNS=5; COMP_THRESHOLD=25
+  COMP_ENABLED=true; COMP_MIN_TURNS=5; COMP_THRESHOLD=25
 fi
 
 # Load current state
@@ -128,17 +129,22 @@ if [ "$NEW_SCORE" -gt 100 ]; then NEW_SCORE=100; fi
 if [ "$NEW_SCORE" -lt 0 ]; then NEW_SCORE=0; fi
 
 # Update competency score (independent, capped at 100)
-NEW_COMP_SCORE=$((COMP_SCORE + COMP_DELTA))
-if [ "$NEW_COMP_SCORE" -gt 100 ]; then NEW_COMP_SCORE=100; fi
-if [ "$NEW_COMP_SCORE" -lt 0 ]; then NEW_COMP_SCORE=0; fi
+if [ "$COMP_ENABLED" = "true" ]; then
+  NEW_COMP_SCORE=$((COMP_SCORE + COMP_DELTA))
+  if [ "$NEW_COMP_SCORE" -gt 100 ]; then NEW_COMP_SCORE=100; fi
+  if [ "$NEW_COMP_SCORE" -lt 0 ]; then NEW_COMP_SCORE=0; fi
 
-# Determine competency grade
-if [ "$NEW_COMP_SCORE" -ge "$COMP_THRESHOLD" ]; then
-  COMP_GRADE="incompetent"
-elif [ "$TURN" -ge "$COMP_MIN_TURNS" ]; then
-  COMP_GRADE="competent"
+  # Determine competency grade
+  if [ "$NEW_COMP_SCORE" -ge "$COMP_THRESHOLD" ]; then
+    COMP_GRADE="incompetent"
+  elif [ "$TURN" -ge "$COMP_MIN_TURNS" ]; then
+    COMP_GRADE="competent"
+  else
+    COMP_GRADE="unknown"
+  fi
 else
-  COMP_GRADE="unknown"
+  NEW_COMP_SCORE=0
+  COMP_GRADE="disabled"
 fi
 
 # Determine dominant pathway from heuristic signals
@@ -412,7 +418,7 @@ fi
 
 CURRENT_COMP_GRADE=$("$JQ" -r '.competency_grade // "unknown"' "$STATE_FILE")
 
-if [ "$CURRENT_COMP_GRADE" = "incompetent" ]; then
+if [ "$COMP_ENABLED" = "true" ] && [ "$CURRENT_COMP_GRADE" = "incompetent" ]; then
   echo ""
   cat <<'EOF'
 [Competency Monitor] Cycling pattern detected. Before your next attempt,

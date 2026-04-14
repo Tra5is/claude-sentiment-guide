@@ -33,6 +33,7 @@ CONFIG_FILE="$HOME/.claude/sentiment-monitor/config.json"
 MONITOR_DIR="$HOME/.claude/sentiment-monitor"
 SCORER="$MONITOR_DIR/signal_scorer.py"
 SIGNALS_TOML="$MONITOR_DIR/signals/stop.toml"
+TURNLOG_FILE="$HOME/.claude/sentiment-turnlog-${SESSION_ID}.jsonl"
 
 # Project exemption: see on-user-prompt.sh for rationale.
 if [ -n "$CWD" ] && [ -f "$CONFIG_FILE" ]; then
@@ -70,11 +71,12 @@ if [ -f "$CONFIG_FILE" ]; then
   ELEVATED_MAX=$("$JQ" -r '.thresholds.elevated_max // 65' "$CONFIG_FILE")
   API_ENABLED=$("$JQ" -r '.api_analysis_enabled // false' "$CONFIG_FILE")
   API_MAX_CHARS=$("$JQ" -r '.api_analysis_max_chars_per_message // 500' "$CONFIG_FILE")
+  COMP_ENABLED=$("$JQ" -r '.competency_enabled // true' "$CONFIG_FILE")
   COMP_MIN_TURNS=$("$JQ" -r '.competency_min_turns // 5' "$CONFIG_FILE")
   COMP_THRESHOLD=$("$JQ" -r '.competency_incompetent_threshold // 25' "$CONFIG_FILE")
 else
   CALM_MAX=35; ELEVATED_MAX=65; API_ENABLED=false; API_MAX_CHARS=500
-  COMP_MIN_TURNS=5; COMP_THRESHOLD=25
+  COMP_ENABLED=true; COMP_MIN_TURNS=5; COMP_THRESHOLD=25
 fi
 
 # ============================================================
@@ -91,7 +93,8 @@ SCORER_INPUT=$("$JQ" -nc \
   --arg text "$RESPONSE" \
   --argjson turn "$TURN" \
   --arg tpath "$TRANSCRIPT_PATH" \
-  '{text:$text, turn:$turn, role:"assistant", transcript_path:(if $tpath == "" then null else $tpath end)}')
+  --arg tlpath "$TURNLOG_FILE" \
+  '{text:$text, turn:$turn, role:"assistant", transcript_path:(if $tpath == "" then null else $tpath end), turn_log_path:(if $tlpath == "" then null else $tlpath end)}')
 
 SCORER_OUT=$(echo "$SCORER_INPUT" | "$PYTHON" "$SCORER" --config "$SIGNALS_TOML" 2>"${STATE_FILE}.scorer-err")
 SCORER_EXIT=$?
@@ -115,17 +118,22 @@ SIGNALS_JSON=$(echo "$SCORER_OUT" | "$JQ" -c '.signals')
 COMP_SIGNALS_JSON=$(echo "$SCORER_OUT" | "$JQ" -c '.competency_signals')
 
 # Update competency score
-NEW_COMP_SCORE=$((COMP_SCORE + COMP_DELTA))
-if [ "$NEW_COMP_SCORE" -gt 100 ]; then NEW_COMP_SCORE=100; fi
-if [ "$NEW_COMP_SCORE" -lt 0 ]; then NEW_COMP_SCORE=0; fi
+if [ "$COMP_ENABLED" = "true" ]; then
+  NEW_COMP_SCORE=$((COMP_SCORE + COMP_DELTA))
+  if [ "$NEW_COMP_SCORE" -gt 100 ]; then NEW_COMP_SCORE=100; fi
+  if [ "$NEW_COMP_SCORE" -lt 0 ]; then NEW_COMP_SCORE=0; fi
 
-# Determine competency grade
-if [ "$NEW_COMP_SCORE" -ge "$COMP_THRESHOLD" ]; then
-  COMP_GRADE="incompetent"
-elif [ "$TURN" -ge "$COMP_MIN_TURNS" ]; then
-  COMP_GRADE="competent"
+  # Determine competency grade
+  if [ "$NEW_COMP_SCORE" -ge "$COMP_THRESHOLD" ]; then
+    COMP_GRADE="incompetent"
+  elif [ "$TURN" -ge "$COMP_MIN_TURNS" ]; then
+    COMP_GRADE="competent"
+  else
+    COMP_GRADE="unknown"
+  fi
 else
-  COMP_GRADE="unknown"
+  NEW_COMP_SCORE=0
+  COMP_GRADE="disabled"
 fi
 
 NEW_SCORE=$((CURRENT_SCORE + DELTA))
@@ -155,6 +163,51 @@ else STATE="reset"; fi
       .competency_signals[$kv.key] = ((.competency_signals[$kv.key] // 0) + $kv.value)) |
     .last_updated = (now | todate)' \
    "$STATE_FILE" > "${STATE_FILE}.tmp" && mv "${STATE_FILE}.tmp" "$STATE_FILE"
+
+# ============================================================
+# TURN LOG — append structural summary for cross-turn analysis
+# ============================================================
+
+TURN=$("$JQ" -r '.turn_count // 0' "$STATE_FILE")
+
+# Extract files modified from transcript (Edit/Write tool_use inputs)
+FILES_MODIFIED="[]"
+BASH_RUNS="[]"
+TOOL_ERRORS=0
+
+if [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
+  FILES_MODIFIED=$("$JQ" -s '
+    [.[] | select(.type == "assistant") | .message.content // [] | .[]
+     | select(.type == "tool_use" and (.name == "Edit" or .name == "Write"))
+     | .input.file_path // empty] | unique' "$TRANSCRIPT_PATH" 2>/dev/null || echo "[]")
+
+  BASH_RUNS=$("$JQ" -s '
+    # Build a map of tool_use_id -> command for Bash calls
+    [.[] | select(.type == "assistant") | .message.content // [] | .[]
+     | select(.type == "tool_use" and .name == "Bash")
+     | {id: .id, command: .input.command}] as $cmds |
+    # Build a map of tool_use_id -> is_error for all tool_results
+    [.[] | select(.type == "user") | .message // [] | .[]
+     | select(.type == "tool_result")
+     | {id: .tool_use_id, is_error: (.is_error // false)}]
+     | map({(.id): .is_error}) | add // {} | . as $results |
+    # Join by tool_use_id
+    [$cmds[] | {command: .command, exit_code: (if $results[.id] then 1 else 0 end)}]
+  ' "$TRANSCRIPT_PATH" 2>/dev/null || echo "[]")
+
+  TOOL_ERRORS=$("$JQ" -s '
+    [.[] | select(.type == "user") | .message // [] | .[]
+     | select(.type == "tool_result" and .is_error == true)] | length
+  ' "$TRANSCRIPT_PATH" 2>/dev/null || echo "0")
+fi
+
+"$JQ" -nc \
+  --argjson turn "$TURN" \
+  --argjson files "$FILES_MODIFIED" \
+  --argjson bash_runs "$BASH_RUNS" \
+  --argjson errors "$TOOL_ERRORS" \
+  '{turn: $turn, files_modified: $files, bash_runs: $bash_runs, tool_error_count: $errors, timestamp: (now | todate)}' \
+  >> "$TURNLOG_FILE"
 
 # ============================================================
 # BUFFER APPEND — for Layer 2 API analysis

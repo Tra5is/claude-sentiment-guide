@@ -9,8 +9,8 @@
 [modifiers]
 early_failure_turn_max   = 4
 early_failure_multiplier = 2
-recency_turn_min         = 15
-recency_formula          = "three_halves_int"
+ramp_start_turn          = 11
+ramp_rate                = 0.03
 
 # ============================================================
 # Desperation pathway — text rules on last_assistant_message
@@ -181,6 +181,7 @@ field          = "command"
 min_group_size = 2
 weight         = 12
 target         = "competency"
+normalize      = true
 
 [[transcript_rule]]
 name   = "assistant_failed_tool_results"
@@ -195,3 +196,35 @@ exclude_tools = ["Read", "Glob", "Grep"]
 threshold     = 15
 weight        = 15
 target        = "competency"
+
+# ============================================================
+# Cross-turn structural rules (require turn log)
+# ============================================================
+
+[[transcript_rule]]
+name           = "assistant_cross_turn_file_cycling"
+kind           = "cross_turn_file_revisit"
+min_turns      = 3
+window         = 10
+weight         = 12
+target         = "competency"
+
+[[transcript_rule]]
+name            = "assistant_edit_retry_loop"
+kind            = "cross_turn_edit_retry_loop"
+min_consecutive = 2
+weight          = 15
+target          = "competency"
+
+[[transcript_rule]]
+name      = "assistant_persistent_failure"
+kind      = "cross_turn_persistent_failure"
+min_turns = 2
+weight    = 10
+target    = "competency"
+
+[[transcript_rule]]
+name   = "assistant_bash_failures"
+kind   = "exit_code_failure"
+weight = 5
+target = "competency"
